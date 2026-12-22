@@ -354,16 +354,20 @@ function choosePayment(actor, source) {
  * @param {Actor} actor The actor carrying the item.
  * @param {Item} item The item paying for the light.
  * @param {string} mode What the item is spent as (see CONSUME_MODES): a copy or a charge.
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} True when the last copy was spent but the item still counts one.
+ *   A system whose quantity field has a minimum of 1 (Dolmenwood) can't store the 0: core
+ *   clamps it back to 1 without an error. The item is never deleted here, because an empty
+ *   oil flask can be filled again; `activateLight` tells the table instead.
  */
 async function spendOne(actor, item, mode) {
   const remaining = getItemRemaining(item, mode);
-  if ( !Number.isFinite(remaining) ) return;
+  if ( !Number.isFinite(remaining) ) return false;
   const spentPath = (mode === CONSUME_MODES.CHARGE) ? getChargesSpentPath() : "";
   const update = spentPath
     ? { [spentPath]: (Number(foundry.utils.getProperty(item, spentPath)) || 0) + 1 }
     : { [mode === CONSUME_MODES.CHARGE ? getChargesPath() : getQuantityPath()]: remaining - 1 };
   await Item.implementation.updateDocuments([{ _id: item.id, ...update }], { parent: actor });
+  return (mode === CONSUME_MODES.COPY) && (remaining <= 1) && (getItemRemaining(item, mode) > 0);
 }
 
 /**
@@ -446,28 +450,39 @@ export async function activateLight(actor, source, pattern) {
     ui.notifications.warn(game.i18n.format("LIGHTSOURCES.Hud.Refused", { name: actor.name, item: source.name }));
     return false;
   }
+  let lastCopyKept = false;
   try {
     // A flame put out early is paid for already: what it kept is burned, not another
     // charge or fuel. The time was kept on the Item that burns, which for fuel is not
     // the Item that pays.
     if ( payment.resume ) await actor.items.get(payment.itemId)?.unsetFlag(MODULE_ID, FLAGS.BURN_LEFT);
-    else if ( payment.item ) await spendOne(actor, payment.item, payment.mode);
+    else if ( payment.item ) lastCopyKept = await spendOne(actor, payment.item, payment.mode);
   } catch(err) {
     // A light that was not paid for does not stay lit.
     await deactivateLight(actor);
     throw err;
   }
 
-  if ( !getChatEnabled("lit") ) return true;
-
-  // Name the pattern only when the source has more than one: a lone pattern is
-  // the implicit default and its name carries no information (it may be empty).
-  const announcement = (source.patterns?.length > 1) && pattern.name
-    ? game.i18n.format("LIGHTSOURCES.Chat.LitPattern", { actor: actor.name, item: source.name, pattern: pattern.name })
-    : game.i18n.format("LIGHTSOURCES.Chat.Lit", { actor: actor.name, item: source.name });
-  await ChatMessage.implementation.createDocuments([
-    buildLightMessage(actor, game.i18n.localize("LIGHTSOURCES.Chat.LitTitle"), announcement)
-  ]);
+  if ( getChatEnabled("lit") ) {
+    // Name the pattern only when the source has more than one: a lone pattern is
+    // the implicit default and its name carries no information (it may be empty).
+    const announcement = (source.patterns?.length > 1) && pattern.name
+      ? game.i18n.format("LIGHTSOURCES.Chat.LitPattern", { actor: actor.name, item: source.name, pattern: pattern.name })
+      : game.i18n.format("LIGHTSOURCES.Chat.Lit", { actor: actor.name, item: source.name });
+    await ChatMessage.implementation.createDocuments([
+      buildLightMessage(actor, game.i18n.localize("LIGHTSOURCES.Chat.LitTitle"), announcement)
+    ]);
+  }
+  // No switch turns this card off: it is all that tells the table the item is spent. It names
+  // the item that paid, which for a lantern is its fuel. Created after the card above, not in
+  // one batch with it: messages of a batch share a timestamp, and core then lists them in any order.
+  if ( lastCopyKept ) {
+    await ChatMessage.implementation.createDocuments([buildLightMessage(
+      actor,
+      game.i18n.localize("LIGHTSOURCES.Chat.LastCopyTitle"),
+      game.i18n.format("LIGHTSOURCES.Chat.LastCopy", { actor: actor.name, item: payment.item.name })
+    )]);
+  }
   return true;
 }
 

@@ -244,6 +244,8 @@
       "LitTitle": "Light Lit",
       "Lit": "{actor} lights {item}.",
       "LitPattern": "{actor} lights {item} ({pattern}).",
+      "LastCopyTitle": "Last One Used",
+      "LastCopy": "{actor} used the last {item}. This system can't keep an item at 0, so remove it from the character sheet by hand.",
       "DroppedTitle": "Light Dropped",
       "Dropped": "{actor} drops {item} on the ground.",
       "PickedUpTitle": "Light Picked Up",

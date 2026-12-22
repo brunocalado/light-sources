@@ -1,3 +1,10 @@
+# Unreleased
+
+### Fixed
+
+* **The last torch or oil flask no longer goes unnoticed** (#28, thanks @archdruid101 and @silentcatfart). Some systems, such as Dolmenwood, can't keep an item at 0, so the last one stayed on the sheet and could be lit for free. A chat card now says it was the last one and asks for it to be removed by hand.
+
+
 # 0.10.4
 
 ### Changed
